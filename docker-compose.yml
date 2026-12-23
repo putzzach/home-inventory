@@ -1,0 +1,15 @@
+services:
+  inventory:
+    build: .
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      DATA_DIR: /app/data
+      DATABASE_PATH: /app/data/inventory.db
+      DEMO_AUTH_ENABLED: "true"
+    volumes:
+      - inventory-data:/app/data
+    restart: unless-stopped
+
+volumes:
+  inventory-data:
