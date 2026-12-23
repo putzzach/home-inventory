@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { Bell, Box, Check, ChevronDown, Clock3, ImagePlus, LogOut, MapPin, Plus, Search, Trash2, UserRound, Users, X } from "lucide-react";
-import { CATEGORIES, DEMO_USERS, REMINDER_OPTIONS, type DemoUserId } from "@/lib/constants";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { Bell, Box, Check, ChevronDown, Clock3, ImagePlus, LogOut, MapPin, Plus, Search, Settings, Trash2, UserRound, Users, X } from "lucide-react";
+import { DEMO_USERS, REMINDER_OPTIONS, type DemoUserId } from "@/lib/constants";
 
 type User = (typeof DEMO_USERS)[number];
 type Item = {
@@ -11,6 +11,7 @@ type Item = {
 };
 type Notification = { id:number; type:string; message:string; item_id:number|null; request_id:number|null; read_at:string|null; created_at:string };
 type Request = { id:number; item_id:number; requester_id:string; requester_name:string; item_name:string; owner_id:string; status:string; due_at:string|null };
+type Category = { name:string; item_count:number };
 
 const cx = (...classes:(string|false|undefined)[]) => classes.filter(Boolean).join(" ");
 
@@ -27,7 +28,8 @@ export default function Home() {
   const [items,setItems] = useState<Item[]>([]);
   const [notifications,setNotifications] = useState<Notification[]>([]);
   const [requests,setRequests] = useState<Request[]>([]);
-  const [view,setView] = useState<"browse"|"mine">("browse");
+  const [categories,setCategories] = useState<Category[]>([]);
+  const [view,setView] = useState<"browse"|"mine"|"settings">("browse");
   const [query,setQuery] = useState("");
   const [category,setCategory] = useState("");
   const [availability,setAvailability] = useState("");
@@ -44,10 +46,11 @@ export default function Home() {
     try {
       const params = new URLSearchParams({search:query,category,availability,location,sort});
       if (view === "mine" && user) params.set("mine","1");
-      const [itemRes,noticeRes,requestRes] = await Promise.all([
+      const [itemRes,noticeRes,requestRes,categoryRes] = await Promise.all([
         fetch(`/api/inventory?${params}`),
         fetch("/api/notifications"),
         fetch("/api/requests"),
+        fetch("/api/categories"),
       ]);
       if (itemRes.ok) setItems(((await itemRes.json()) as {items:Item[]}).items);
       if (noticeRes.ok) {
@@ -55,6 +58,7 @@ export default function Home() {
         setNotifications(data.notifications);
       }
       if (requestRes.ok) setRequests(((await requestRes.json()) as {requests:Request[]}).requests);
+      if (categoryRes.ok) setCategories(((await categoryRes.json()) as {categories:Category[]}).categories);
     } finally { setLoading(false); }
   },[query,category,availability,location,sort,view,user]);
 
@@ -149,8 +153,9 @@ export default function Home() {
         <div className="mx-auto flex h-16 max-w-[1180px] items-center px-5 sm:px-8">
           <button onClick={()=>setView("browse")} className="flex items-center gap-2.5 font-semibold" aria-label="Browse inventory"><span className="grid h-9 w-9 place-items-center rounded-xl bg-[#355342] text-white"><Box size={18}/></span><span className="hidden sm:inline">Home Inventory</span></button>
           <nav className="ml-8 hidden items-center gap-1 sm:flex" aria-label="Primary">
-            <button onClick={()=>setView("browse")} className={cx("rounded-lg px-3 py-2 text-sm",view==="browse"?"bg-[#e8ebe4] font-semibold":"text-[#687268]")}>Browse</button>
-            <button onClick={()=>setView("mine")} className={cx("rounded-lg px-3 py-2 text-sm",view==="mine"?"bg-[#e8ebe4] font-semibold":"text-[#687268]")}>My inventory</button>
+              <button onClick={()=>setView("browse")} className={cx("rounded-lg px-3 py-2 text-sm",view==="browse"?"bg-[#e8ebe4] font-semibold":"text-[#687268]")}>Browse</button>
+              <button onClick={()=>setView("mine")} className={cx("rounded-lg px-3 py-2 text-sm",view==="mine"?"bg-[#e8ebe4] font-semibold":"text-[#687268]")}>My inventory</button>
+              <button onClick={()=>setView("settings")} className={cx("flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm",view==="settings"?"bg-[#e8ebe4] font-semibold":"text-[#687268]")}><Settings size={15}/>Settings</button>
           </nav>
           <div className="ml-auto flex items-center gap-1.5">
             <button onClick={()=>setPanel(panel==="notifications"?null:"notifications")} className="relative grid h-10 w-10 place-items-center rounded-full text-[#59635a]" aria-label={`${unread} unread notifications`}>
@@ -163,19 +168,20 @@ export default function Home() {
             </div>
           </div>
         </div>
-        <nav className="flex border-t border-[#ebece4] px-5 sm:hidden" aria-label="Mobile primary"><button onClick={()=>setView("browse")} className={cx("flex-1 py-3 text-sm",view==="browse"&&"border-b-2 border-[#355342] font-semibold")}>Browse</button><button onClick={()=>setView("mine")} className={cx("flex-1 py-3 text-sm",view==="mine"&&"border-b-2 border-[#355342] font-semibold")}>My inventory</button></nav>
+        <nav className="flex border-t border-[#ebece4] px-5 sm:hidden" aria-label="Mobile primary"><button onClick={()=>setView("browse")} className={cx("flex-1 py-3 text-sm",view==="browse"&&"border-b-2 border-[#355342] font-semibold")}>Browse</button><button onClick={()=>setView("mine")} className={cx("flex-1 py-3 text-sm",view==="mine"&&"border-b-2 border-[#355342] font-semibold")}>My inventory</button><button onClick={()=>setView("settings")} className={cx("flex flex-1 items-center justify-center gap-1 py-3 text-sm",view==="settings"&&"border-b-2 border-[#355342] font-semibold")}><Settings size={14}/>Settings</button></nav>
       </header>
 
       <main className="mx-auto max-w-[1180px] px-5 py-8 sm:px-8 sm:py-10">
         <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
-          <div><p className="text-sm text-[#7a8178]">{view==="mine"?`Signed in as ${user.name}`:"Shared household collection"}</p><h1 className="mt-1 text-3xl font-semibold tracking-[-.03em]">{view==="mine"?"My inventory":"Browse inventory"}</h1></div>
+          <div><p className="text-sm text-[#7a8178]">{view==="mine"?`Signed in as ${user.name}`:view==="settings"?"Shared household preferences":"Shared household collection"}</p><h1 className="mt-1 text-3xl font-semibold tracking-[-.03em]">{view==="mine"?"My inventory":view==="settings"?"Settings":"Browse inventory"}</h1></div>
           {view==="mine"&&<button onClick={()=>setEditing("new")} className="flex h-11 items-center gap-2 rounded-xl bg-[#355342] px-4 text-sm font-semibold text-white shadow-sm"><Plus size={17}/>Add item</button>}
         </div>
 
+        {view==="settings" ? <CategorySettings categories={categories} onChanged={()=>{setCategory("");refresh();}}/> : <>
         <section className="mb-6 rounded-2xl border border-[#e1e2d7] bg-white p-3">
           <div className="grid gap-2 md:grid-cols-[1fr_170px_170px_170px]">
             <label className="relative"><Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[#92998f]" size={18}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search name, place, or owner" className="h-11 w-full rounded-xl border border-transparent bg-[#f5f5ef] pl-10 pr-3 text-sm outline-none focus:border-[#adb8ac]"/></label>
-            <Select value={category} onChange={setCategory} label="Category" options={CATEGORIES.map(v=>({value:v,label:v}))}/>
+            <Select value={category} onChange={setCategory} label="Category" options={categories.map(v=>({value:v.name,label:v.name}))}/>
             <Select value={availability} onChange={setAvailability} label="Availability" options={[{value:"available",label:"Available"},{value:"checked-out",label:"Checked out"}]}/>
             <Select value={sort} onChange={setSort} label="Sort" options={[{value:"name",label:"Item name"},{value:"category",label:"Category"},{value:"owner",label:"Owner"},{value:"recent",label:"Recently added"}]}/>
           </div>
@@ -187,6 +193,7 @@ export default function Home() {
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {items.map(item=><ItemCard key={item.id} item={item} onOpen={()=>setSelected(item)} onEdit={()=>setEditing(item)} mine={view==="mine"} />)}
           </div>}
+        </>}
       </main>
 
       {toast&&<button onClick={()=>setToast("")} className="fixed bottom-5 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-full bg-[#26372d] px-4 py-3 text-sm text-white shadow-xl"><Check size={16}/>{toast}</button>}
@@ -199,7 +206,7 @@ export default function Home() {
         </>}
       </SidePanel>}
       {selected&&<ItemModal item={selected} user={user} onClose={()=>setSelected(null)} onAction={(actionName,extra)=>action(selected.id,actionName,extra)} />}
-      {editing&&<ItemEditor item={editing==="new"?null:editing} onClose={()=>setEditing(null)} onSaved={()=>{setEditing(null);refresh();}} />}
+      {editing&&<ItemEditor item={editing==="new"?null:editing} categories={categories.map(c=>c.name)} onClose={()=>setEditing(null)} onSaved={()=>{setEditing(null);refresh();}} />}
     </div>
   );
 }
@@ -256,9 +263,66 @@ function OwnerActions({item,reminder,setReminder,borrower,setBorrower,onAction}:
   return <div className="grid gap-3 sm:grid-cols-[180px_180px_1fr]"><label className="text-xs font-semibold text-[#697169]">Assign to<select value={borrower} onChange={e=>setBorrower(e.target.value as DemoUserId)} className="mt-1 h-10 w-full rounded-lg border border-[#dedfd5] bg-white px-2 font-normal">{DEMO_USERS.map(profile=><option key={profile.id} value={profile.id}>{profile.name}</option>)}</select></label><ReminderSelect value={reminder} onChange={setReminder}/><div className="flex items-end gap-2"><button onClick={()=>onAction("assign",{borrowerId:borrower,reminder})} className="h-10 rounded-lg bg-[#355342] px-3 text-sm font-semibold text-white">Assign</button>{item.borrower_id&&<button onClick={()=>onAction("return")} className="h-10 rounded-lg border border-[#d8dacd] px-3 text-sm font-semibold">Mark available</button>}</div></div>
 }
 
-function ItemEditor({item,onClose,onSaved}:{item:Item|null;onClose:()=>void;onSaved:()=>void}) {
+function CategorySettings({categories,onChanged}:{categories:Category[];onChanged:()=>void}) {
+  const [name,setName]=useState("");
+  const [error,setError]=useState("");
+  const [busy,setBusy]=useState(false);
+
+  async function addCategory(event:FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    const response=await fetch("/api/categories",{method:"POST",headers:{ "Content-Type":"application/json"},body:JSON.stringify({name})});
+    const data=await response.json();
+    if(!response.ok) {
+      setError(data.error||"Could not add category");
+      setBusy(false);
+      return;
+    }
+    setName("");
+    setBusy(false);
+    onChanged();
+  }
+
+  async function deleteCategory(category:string) {
+    setBusy(true);
+    setError("");
+    const response=await fetch("/api/categories",{method:"DELETE",headers:{ "Content-Type":"application/json"},body:JSON.stringify({name:category})});
+    const data=await response.json();
+    if(!response.ok) {
+      setError(data.error||"Could not delete category");
+      setBusy(false);
+      return;
+    }
+    setBusy(false);
+    onChanged();
+  }
+
+  return <section className="max-w-3xl rounded-2xl border border-[#e1e2d7] bg-white p-5 sm:p-7">
+    <div className="mb-5">
+      <h2 className="text-lg font-semibold">Household categories</h2>
+      <p className="mt-1 text-sm leading-6 text-[#70786f]">Changes apply to everyone. Categories with items assigned must be cleared before they can be deleted.</p>
+    </div>
+    <form onSubmit={addCategory} className="mb-6 flex flex-col gap-2 sm:flex-row">
+      <label className="sr-only" htmlFor="new-category">New category name</label>
+      <input id="new-category" value={name} onChange={event=>setName(event.target.value)} maxLength={40} placeholder="New category name" className="h-11 min-w-0 flex-1 rounded-xl border border-[#dedfd5] bg-[#fafaf6] px-3 text-sm outline-none focus:border-[#adb8ac]"/>
+      <button disabled={busy||!name.trim()} className="flex h-11 items-center justify-center gap-2 rounded-xl bg-[#355342] px-4 text-sm font-semibold text-white disabled:opacity-50"><Plus size={16}/>Add category</button>
+    </form>
+    {error&&<p role="alert" className="mb-4 rounded-lg bg-[#f6e7df] px-3 py-2 text-sm text-[#8a4d3b]">{error}</p>}
+    <ul className="divide-y divide-[#ecece5]">
+      {categories.map(category=><li key={category.name} className="flex items-center gap-3 py-3">
+        <span className="grid h-9 w-9 place-items-center rounded-xl bg-[#edf0e9] text-[#58705c]"><Box size={17}/></span>
+        <span className="min-w-0 flex-1"><strong className="block text-sm">{category.name}</strong><span className="text-xs text-[#81887e]">{category.item_count} {category.item_count===1?"item":"items"}</span></span>
+        <button disabled={busy||category.item_count>0} onClick={()=>deleteCategory(category.name)} title={category.item_count>0?"Reassign items before deleting this category":"Delete category"} aria-label={`Delete ${category.name}`} className="rounded-lg px-3 py-2 text-sm font-semibold text-[#9a5644] hover:bg-[#f9efeb] disabled:cursor-not-allowed disabled:opacity-35"><Trash2 size={16}/></button>
+      </li>)}
+      {categories.length===0&&<li className="py-5 text-center text-sm text-[#81887e]">No categories yet. Add one above.</li>}
+    </ul>
+  </section>
+}
+
+function ItemEditor({item,categories,onClose,onSaved}:{item:Item|null;categories:string[];onClose:()=>void;onSaved:()=>void}) {
   const [name,setName]=useState(item?.name||"");
-  const [category,setCategory]=useState(item?.category||CATEGORIES[0]);
+  const [category,setCategory]=useState(item?.category||categories[0]||"");
   const [location,setLocation]=useState(item?.location||"");
   const [description,setDescription]=useState(item?.description||"");
   const [imagePath,setImagePath]=useState(item?.image_path||"");
@@ -293,7 +357,7 @@ function ItemEditor({item,onClose,onSaved}:{item:Item|null;onClose:()=>void;onSa
     <div className="mb-5 flex items-center justify-between"><h2 className="text-xl font-semibold">{item?"Edit item":"Add item"}</h2><button onClick={onClose} className="grid h-9 w-9 place-items-center rounded-full bg-[#efefe7]" aria-label="Close"><X size={18}/></button></div>
     <div className="grid gap-4">
       <label className="text-sm font-semibold">Item name *<input value={name} onChange={e=>setName(e.target.value)} maxLength={120} required className="mt-1 h-11 w-full rounded-lg border border-[#dcdecf] bg-white px-3 font-normal"/></label>
-      <label className="text-sm font-semibold">Category *<select value={category} onChange={e=>setCategory(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-[#dcdecf] bg-white px-3 font-normal">{CATEGORIES.map(c=><option key={c}>{c}</option>)}</select></label>
+      <label className="text-sm font-semibold">Category *<select value={category} onChange={e=>setCategory(e.target.value)} required className="mt-1 h-11 w-full rounded-lg border border-[#dcdecf] bg-white px-3 font-normal"><option value="" disabled>Select a category</option>{categories.map(c=><option key={c}>{c}</option>)}</select></label>
       <label className="text-sm font-semibold">Location<input value={location} onChange={e=>setLocation(e.target.value)} maxLength={120} className="mt-1 h-11 w-full rounded-lg border border-[#dcdecf] bg-white px-3 font-normal"/></label>
       <label className="text-sm font-semibold">Description<textarea value={description} onChange={e=>setDescription(e.target.value)} maxLength={2000} rows={3} className="mt-1 w-full resize-y rounded-lg border border-[#dcdecf] bg-white px-3 py-2 font-normal"/></label>
       <div><span className="text-sm font-semibold">Image</span><label className="mt-1 flex h-24 cursor-pointer items-center justify-center rounded-xl border border-dashed border-[#cfd2c5] bg-[#f3f3ec] text-sm text-[#697169]">{imagePath?<img src={imagePath} alt="" className="h-full max-w-full rounded-lg object-cover"/>:<><ImagePlus size={18} className="mr-2"/>Upload JPEG, PNG, WebP, or GIF</>}<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={e=>e.target.files?.[0]&&upload(e.target.files[0])} className="sr-only"/></label><p className="mt-1 text-xs text-[#899087]">Maximum 5 MB. Stored locally in the app data directory.</p></div>

@@ -16,6 +16,10 @@ const schema = `
       name TEXT NOT NULL,
       initials TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS categories (
+      name TEXT PRIMARY KEY COLLATE NOCASE CHECK(length(name) BETWEEN 1 AND 40),
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    );
     CREATE TABLE IF NOT EXISTS items (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       owner_id TEXT NOT NULL REFERENCES users(id),
@@ -76,6 +80,24 @@ const migrations: Migration[] = [
       const migratedColumns = database.prepare("PRAGMA table_info(items)").all() as Array<{ name: string }>;
       if (!migratedColumns.some((column) => column.name === "version")) {
         throw new Error("Migration 1 did not add the items.version column");
+      }
+    },
+  },
+  {
+    version: 2,
+    migrate(database) {
+      const insertCategory = database.prepare("INSERT OR IGNORE INTO categories(name) VALUES (?)");
+      CATEGORIES.forEach((category) => insertCategory.run(category));
+      database.exec(`
+        INSERT OR IGNORE INTO categories(name)
+        SELECT DISTINCT trim(category) FROM items WHERE trim(category) <> ''
+      `);
+
+      const seededCategories = database.prepare("SELECT name FROM categories").all() as Array<{ name: string }>;
+      const names = new Set(seededCategories.map((category) => category.name.toLocaleLowerCase()));
+      const missing = CATEGORIES.filter((category) => !names.has(category.toLocaleLowerCase()));
+      if (missing.length > 0) {
+        throw new Error(`Migration 2 did not initialize categories: ${missing.join(", ")}`);
       }
     },
   },
@@ -162,7 +184,6 @@ export function initializeDatabase(database: Database.Database) {
         applied_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
       )
     `);
-
     for (const migration of migrations) {
       const applied = database
         .prepare("SELECT 1 FROM schema_migrations WHERE version = ?")

@@ -2,12 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { getActiveUser } from "@/lib/auth";
-import { CATEGORIES } from "@/lib/constants";
 import { ApiError, handleApiError, parseBody } from "@/lib/api";
 
 const itemSchema = z.object({
   name: z.string().trim().min(1).max(120),
-  category: z.enum(CATEGORIES),
+  category: z.string().trim().min(1).max(40),
   location: z.string().trim().max(120).optional().or(z.literal("")),
   description: z.string().trim().max(2000).optional().or(z.literal("")),
   imagePath: z.string().trim().max(500).optional().or(z.literal("")),
@@ -29,7 +28,7 @@ export async function GET(request: NextRequest) {
     const params: Record<string, unknown> = {};
     if (mine) { conditions.push("i.owner_id = @mine"); params.mine = user.id; }
     if (search) { conditions.push("(i.name LIKE @search OR i.description LIKE @search OR i.category LIKE @search OR i.location LIKE @search OR u.name LIKE @search)"); params.search = `%${search}%`; }
-    if (CATEGORIES.includes(category as never)) { conditions.push("i.category = @category"); params.category = category; }
+    if (category) { conditions.push("i.category COLLATE NOCASE = @category"); params.category = category; }
     if (location) { conditions.push("i.location LIKE @location"); params.location = `%${location}%`; }
     if (availability === "available") conditions.push("i.borrower_id IS NULL");
     if (availability === "checked-out") conditions.push("i.borrower_id IS NOT NULL");
@@ -56,17 +55,22 @@ export async function POST(request: NextRequest) {
     if (!user) throw new ApiError(401, "Sign in to add an item", "UNAUTHENTICATED");
     const body = await request.json();
     const input = parseBody(itemSchema, body);
-    const result = db.prepare(`
-      INSERT INTO items(owner_id,name,category,location,description,image_path)
-      VALUES (@ownerId,@name,@category,@location,@description,@imagePath)
-    `).run({
-      ownerId: user.id,
-      name: input.name,
-      category: input.category,
-      location: input.location || null,
-      description: input.description || null,
-      imagePath: input.imagePath || null,
+    const createItem = db.transaction(() => {
+      const category = db.prepare("SELECT name FROM categories WHERE name = ? COLLATE NOCASE").get(input.category) as { name:string } | undefined;
+      if (!category) throw new ApiError(400, "Choose an existing category", "INVALID_CATEGORY");
+      return db.prepare(`
+        INSERT INTO items(owner_id,name,category,location,description,image_path)
+        VALUES (@ownerId,@name,@category,@location,@description,@imagePath)
+      `).run({
+        ownerId: user.id,
+        name: input.name,
+        category: category.name,
+        location: input.location || null,
+        description: input.description || null,
+        imagePath: input.imagePath || null,
+      });
     });
+    const result = createItem.immediate();
     const item = db.prepare("SELECT i.*, owner.name AS owner_name FROM items i JOIN users owner ON owner.id=i.owner_id WHERE i.id=?").get(result.lastInsertRowid);
     return NextResponse.json({ item }, { status: 201 });
   } catch (error) {

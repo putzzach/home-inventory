@@ -4,6 +4,8 @@ import path from "node:path";
 import os from "node:os";
 import Database from "better-sqlite3";
 import { initializeDatabase } from "../src/lib/db";
+import { addCategory, removeCategory } from "../src/lib/categories";
+import { ApiError } from "../src/lib/api";
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(),"home-inventory-test-"));
 process.env.DATA_DIR = tempDir;
@@ -23,6 +25,7 @@ describe("SQLite inventory",()=>{
     expect((db.prepare("SELECT COUNT(*) AS count FROM users").get() as {count:number}).count).toBe(3);
     expect((db.prepare("SELECT COUNT(*) AS count FROM items").get() as {count:number}).count).toBeGreaterThanOrEqual(16);
     expect((db.prepare("SELECT COUNT(*) AS count FROM items WHERE borrower_id IS NOT NULL").get() as {count:number}).count).toBeGreaterThanOrEqual(3);
+    expect((db.prepare("SELECT COUNT(*) AS count FROM categories").get() as {count:number}).count).toBeGreaterThanOrEqual(12);
   });
 
   it("prevents duplicate pending requests for the same borrower and item",()=>{
@@ -30,6 +33,14 @@ describe("SQLite inventory",()=>{
     const insert=db.prepare("INSERT INTO checkout_requests(item_id,requester_id,status,expected_checkout_version) VALUES (?,?, 'pending',1)");
     insert.run(item.id,"fornadel");
     expect(()=>insert.run(item.id,"fornadel")).toThrow();
+  });
+
+  it("manages shared categories and prevents deleting categories in use",()=>{
+    addCategory("Seasonal");
+    expect(()=>addCategory("seasonal")).toThrow(ApiError);
+    expect(()=>removeCategory("Tools")).toThrowError(/used by 2 items/);
+    removeCategory("Seasonal");
+    expect(db.prepare("SELECT 1 FROM categories WHERE name='Seasonal'").get()).toBeUndefined();
   });
 
   it("approves a request atomically and creates a borrower notification",()=>{
@@ -74,9 +85,14 @@ describe("SQLite inventory",()=>{
 
     const existing=first.prepare("SELECT name,version FROM items WHERE id=1").get() as {name:string;version:number};
     expect(existing).toEqual({name:"Saved item",version:1});
-    expect((first.prepare("SELECT COUNT(*) AS count FROM schema_migrations").get() as {count:number}).count).toBe(1);
+    expect((first.prepare("SELECT COUNT(*) AS count FROM schema_migrations").get() as {count:number}).count).toBe(2);
     expect((first.prepare("SELECT name FROM users WHERE id='ludwig'").get() as {name:string}).name).toBe("Ludwig");
     expect((first.prepare("SELECT COUNT(*) AS count FROM items").get() as {count:number}).count).toBe(1);
+    first.prepare("INSERT INTO categories(name) VALUES ('One-off category')").run();
+    first.prepare("DELETE FROM categories WHERE name='Books'").run();
+    initializeDatabase(first);
+    expect((first.prepare("SELECT 1 FROM categories WHERE name='One-off category'").get())).toBeDefined();
+    expect((first.prepare("SELECT 1 FROM categories WHERE name='Books'").get())).toBeUndefined();
     second.close();
     first.close();
   });

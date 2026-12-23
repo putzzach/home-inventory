@@ -2,12 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { getActiveUser } from "@/lib/auth";
-import { CATEGORIES } from "@/lib/constants";
 import { ApiError, handleApiError, parseBody } from "@/lib/api";
 
 const itemSchema = z.object({
   name: z.string().trim().min(1).max(120),
-  category: z.enum(CATEGORIES),
+  category: z.string().trim().min(1).max(40),
   location: z.string().trim().max(120).optional().or(z.literal("")),
   description: z.string().trim().max(2000).optional().or(z.literal("")),
   imagePath: z.string().trim().max(500).optional().or(z.literal("")),
@@ -24,14 +23,19 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     if (!item) throw new ApiError(404, "Item not found", "NOT_FOUND");
     if (item.owner_id !== user.id) throw new ApiError(403, "Only the owner can edit this item", "FORBIDDEN");
     const input = parseBody(itemSchema, await request.json());
-    db.prepare(`
-      UPDATE items SET name=@name,category=@category,location=@location,description=@description,image_path=@imagePath,
-      updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),version=version+1
-      WHERE id=@id
-    `).run({
-      id: itemId, name: input.name, category: input.category,
-      location: input.location || null, description: input.description || null, imagePath: input.imagePath || null,
+    const updateItem = db.transaction(() => {
+      const category = db.prepare("SELECT name FROM categories WHERE name = ? COLLATE NOCASE").get(input.category) as { name:string } | undefined;
+      if (!category) throw new ApiError(400, "Choose an existing category", "INVALID_CATEGORY");
+      db.prepare(`
+        UPDATE items SET name=@name,category=@category,location=@location,description=@description,image_path=@imagePath,
+        updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),version=version+1
+        WHERE id=@id
+      `).run({
+        id: itemId, name: input.name, category: category.name,
+        location: input.location || null, description: input.description || null, imagePath: input.imagePath || null,
+      });
     });
+    updateItem.immediate();
     return NextResponse.json({ ok: true });
   } catch (error) { return handleApiError(error); }
 }
