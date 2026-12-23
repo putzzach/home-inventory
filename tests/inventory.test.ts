@@ -19,8 +19,8 @@ describe("SQLite inventory",()=>{
     expect(fs.existsSync(path.join(tempDir,"test.db"))).toBe(false);
   });
 
-  it("seeds both demo users and a varied inventory once",()=>{
-    expect((db.prepare("SELECT COUNT(*) AS count FROM users").get() as {count:number}).count).toBe(2);
+  it("seeds all three demo users and a varied inventory once",()=>{
+    expect((db.prepare("SELECT COUNT(*) AS count FROM users").get() as {count:number}).count).toBe(3);
     expect((db.prepare("SELECT COUNT(*) AS count FROM items").get() as {count:number}).count).toBeGreaterThanOrEqual(16);
     expect((db.prepare("SELECT COUNT(*) AS count FROM items WHERE borrower_id IS NOT NULL").get() as {count:number}).count).toBeGreaterThanOrEqual(3);
   });
@@ -75,6 +75,8 @@ describe("SQLite inventory",()=>{
     const existing=first.prepare("SELECT name,version FROM items WHERE id=1").get() as {name:string;version:number};
     expect(existing).toEqual({name:"Saved item",version:1});
     expect((first.prepare("SELECT COUNT(*) AS count FROM schema_migrations").get() as {count:number}).count).toBe(1);
+    expect((first.prepare("SELECT name FROM users WHERE id='ludwig'").get() as {name:string}).name).toBe("Ludwig");
+    expect((first.prepare("SELECT COUNT(*) AS count FROM items").get() as {count:number}).count).toBe(1);
     second.close();
     first.close();
   });

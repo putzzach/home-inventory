@@ -3,7 +3,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Home Inventory",
-  description: "A shared household inventory for Lewis and Fornadel",
+  description: "A shared household inventory for Lewis, Fornadel, and Ludwig",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

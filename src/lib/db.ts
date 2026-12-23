@@ -83,8 +83,10 @@ const migrations: Migration[] = [
 
 function seedDemoData(database: Database.Database) {
   const count = database.prepare("SELECT COUNT(*) AS count FROM users").get() as { count: number };
+  const insertUser = database.prepare("INSERT OR IGNORE INTO users(id,name,initials) VALUES (?,?,?)");
+  DEMO_USERS.forEach((user) => insertUser.run(user.id, user.name, user.initials));
+
   if (count.count === 0) {
-    const insert = database.prepare("INSERT INTO users(id,name,initials) VALUES (?,?,?)");
     const seedItem = database.prepare(`
       INSERT INTO items(owner_id,name,category,location,description,image_path,borrower_id,checked_out_at,due_at)
       VALUES (@owner_id,@name,@category,@location,@description,NULL,@borrower_id,@checked_out_at,@due_at)
@@ -108,7 +110,6 @@ function seedDemoData(database: Database.Database) {
       ["lewis","Other Projector","Electronics","Office closet","Compact projector for movie nights and presentations.",null,null,null],
     ] as const;
 
-    DEMO_USERS.forEach((user) => insert.run(user.id, user.name, user.initials));
     items.forEach((item) => {
       seedItem.run({
         owner_id: item[0],
