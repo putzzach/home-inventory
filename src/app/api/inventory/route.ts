@@ -21,12 +21,14 @@ export async function GET(request: NextRequest) {
     const location = request.nextUrl.searchParams.get("location") || "";
     const sort = request.nextUrl.searchParams.get("sort") || "recent";
     const mine = request.nextUrl.searchParams.get("mine") === "1";
+    const borrowed = request.nextUrl.searchParams.get("borrowed") === "1";
     const user = await getActiveUser();
     if (!user) throw new ApiError(401, "Sign in to view inventory", "UNAUTHENTICATED");
 
     const conditions: string[] = [];
     const params: Record<string, unknown> = {};
     if (mine) { conditions.push("i.owner_id = @mine"); params.mine = user.id; }
+    if (borrowed) { conditions.push("i.borrower_id = @borrower"); params.borrower = user.id; }
     if (search) { conditions.push("(i.name LIKE @search OR i.description LIKE @search OR i.category LIKE @search OR i.location LIKE @search OR u.name LIKE @search)"); params.search = `%${search}%`; }
     if (category) { conditions.push("i.category COLLATE NOCASE = @category"); params.category = category; }
     if (location) { conditions.push("i.location LIKE @location"); params.location = `%${location}%`; }

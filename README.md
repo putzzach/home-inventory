@@ -62,7 +62,7 @@ Image uploads are limited to JPEG, PNG, WebP, and GIF files up to 5 MB. Files ar
 
 ## Demo inventory and flows
 
-Browse, search, shared category/availability filtering, sorting, item details, notifications, and owner management are available after profile selection. The Settings tab manages household-wide categories. A category cannot be deleted while inventory items use it. Owners can add, edit, assign, return, and delete items. Non-owners can request checkout or intentionally force-checkout. Owners approve or decline pending requests. Borrowers and owners can return an item.
+Browse, search, shared category/availability filtering, sorting, item details, notifications, and owner management are available after profile selection. “Things I’m checking out” shows items checked out to the active member. The Settings tab manages household-wide categories. A category cannot be deleted while inventory items use it. Owners can add, edit, assign, return, and delete items. Non-owners can request checkout or intentionally force-checkout. Owners approve or decline pending requests. Borrowers and owners can return an item.
 
 Checkout reminders support no reminder, 1 day, 1 week, 2 weeks, or 1 month. Reminder state is persisted as a real due timestamp and shown in inventory and in-app activity. The demo does not send email.
 
