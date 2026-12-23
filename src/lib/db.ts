@@ -3,22 +3,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { CATEGORIES, DEMO_USERS } from "./constants";
 
-const dataDir = process.env.DATA_DIR || path.join(process.cwd(), "data");
-fs.mkdirSync(dataDir, { recursive: true });
-const dbPath = process.env.DATABASE_PATH || path.join(dataDir, "inventory.db");
+const BUSY_TIMEOUT_MS = 10_000;
 
-const globalForDb = globalThis as unknown as { inventoryDb?: Database.Database };
+const globalForDb = globalThis as typeof globalThis & {
+  inventoryDb?: Database.Database;
+  inventoryDbInitialized?: boolean;
+};
 
-export const db =
-  globalForDb.inventoryDb ||
-  new Database(dbPath, { verbose: process.env.SQL_VERBOSE === "1" ? console.log : undefined });
-
-if (!globalForDb.inventoryDb) globalForDb.inventoryDb = db;
-db.pragma("foreign_keys = ON");
-db.pragma("journal_mode = WAL");
-
-export function initDb() {
-  db.exec(`
+const schema = `
     CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
@@ -65,72 +57,160 @@ export function initDb() {
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
     );
     CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, read_at);
-  `);
-  const itemColumns = db.prepare("PRAGMA table_info(items)").all() as Array<{ name: string }>;
-  if (!itemColumns.some((column) => column.name === "version")) {
-    db.exec("ALTER TABLE items ADD COLUMN version INTEGER NOT NULL DEFAULT 1");
-  }
+`;
 
-  const count = db.prepare("SELECT COUNT(*) AS count FROM users").get() as { count: number };
+type Migration = {
+  version: number;
+  migrate: (database: Database.Database) => void;
+};
+
+const migrations: Migration[] = [
+  {
+    version: 1,
+    migrate(database) {
+      const columns = database.prepare("PRAGMA table_info(items)").all() as Array<{ name: string }>;
+      if (!columns.some((column) => column.name === "version")) {
+        database.exec("ALTER TABLE items ADD COLUMN version INTEGER NOT NULL DEFAULT 1");
+      }
+
+      const migratedColumns = database.prepare("PRAGMA table_info(items)").all() as Array<{ name: string }>;
+      if (!migratedColumns.some((column) => column.name === "version")) {
+        throw new Error("Migration 1 did not add the items.version column");
+      }
+    },
+  },
+];
+
+function seedDemoData(database: Database.Database) {
+  const count = database.prepare("SELECT COUNT(*) AS count FROM users").get() as { count: number };
   if (count.count === 0) {
-    const insert = db.prepare("INSERT INTO users(id,name,initials) VALUES (?,?,?)");
-    const seedItem = db.prepare(`
+    const insert = database.prepare("INSERT INTO users(id,name,initials) VALUES (?,?,?)");
+    const seedItem = database.prepare(`
       INSERT INTO items(owner_id,name,category,location,description,image_path,borrower_id,checked_out_at,due_at)
       VALUES (@owner_id,@name,@category,@location,@description,NULL,@borrower_id,@checked_out_at,@due_at)
     `);
-    const transaction = db.transaction(() => {
-      DEMO_USERS.forEach((user) => insert.run(user.id, user.name, user.initials));
+    const items = [
+      ["lewis","The Left Hand of Darkness","Books","Library shelf","A vintage 1969 paperback edition.",null,null,null],
+      ["lewis","Claw Hammer","Tools","Garage pegboard","16 oz hammer with a hickory handle.",null,null,null],
+      ["lewis","Ryobi Table Saw","Tools","Garage - lower bay","Portable table saw with fence and blade guard.",null,null,null],
+      ["lewis","Six-Foot Folding Table","Furniture","Garage rafters","Commercial-grade folding table for events.", "fornadel","2026-12-20T16:00:00.000Z","2026-12-27T17:00:00.000Z"],
+      ["fornadel","Nine-Inch Serving Platter","Kitchen & Dining","China cabinet","Blue-glazed stoneware serving platter.","lewis","2026-12-18T14:30:00.000Z","2026-12-25T14:30:00.000Z"],
+      ["fornadel","Cast Iron Skillet","Kitchen & Dining","Kitchen - pot rack","12-inch preseasoned skillet.","lewis","2026-12-22T18:00:00.000Z","2027-01-05T18:00:00.000Z"],
+      ["fornadel","20-inch Box Fan","Appliances","Hall closet","Three-speed fan, stored in the original box.",null,null,null],
+      ["lewis","Bluetooth Speaker","Electronics","Office cabinet","Weather-resistant small speaker with USB-C charging.",null,null,null],
+      ["fornadel","Cordless Leaf Blower","Outdoor & Garden","Garden shed","Battery-powered blower; battery is stored with it.",null,null,null],
+      ["lewis","Camping Cookset","Outdoor & Garden","Garage - camping bins","Nested pots, pan, and mugs for two.",null,null,null],
+      ["fornadel","Board Game Box","Sports & Recreation","Den - low shelf","Collection of Catan, Ticket to Ride, and Pandemic.",null,null,null],
+      ["lewis","Vacuum Sealer","Appliances","Kitchen drawer","Compact sealer with spare rolls in the box.",null,null,null],
+      ["fornadel","Framed Landscape Print","Home Decor","Guest room closet","18 x 24 inch framed mountain landscape.",null,null,null],
+      ["lewis","Shop Vacuum","Cleaning","Garage utility closet","Wet/dry vacuum with hose and crevice attachments.",null,null,null],
+      ["fornadel","Clear Storage Bins","Storage","Attic - west bay","Set of six stackable 27-gallon bins.",null,null,null],
+      ["lewis","Other Projector","Electronics","Office closet","Compact projector for movie nights and presentations.",null,null,null],
+    ] as const;
 
-      const items = [
-        ["lewis","The Left Hand of Darkness","Books","Library shelf","A vintage 1969 paperback edition.",null,null,null],
-        ["lewis","Claw Hammer","Tools","Garage pegboard","16 oz hammer with a hickory handle.",null,null,null],
-        ["lewis","Ryobi Table Saw","Tools","Garage - lower bay","Portable table saw with fence and blade guard.",null,null,null],
-        ["lewis","Six-Foot Folding Table","Furniture","Garage rafters","Commercial-grade folding table for events.", "fornadel","2026-12-20T16:00:00.000Z","2026-12-27T17:00:00.000Z"],
-        ["fornadel","Nine-Inch Serving Platter","Kitchen & Dining","China cabinet","Blue-glazed stoneware serving platter.","lewis","2026-12-18T14:30:00.000Z","2026-12-25T14:30:00.000Z"],
-        ["fornadel","Cast Iron Skillet","Kitchen & Dining","Kitchen - pot rack","12-inch preseasoned skillet.","lewis","2026-12-22T18:00:00.000Z","2027-01-05T18:00:00.000Z"],
-        ["fornadel","20-inch Box Fan","Appliances","Hall closet","Three-speed fan, stored in the original box.",null,null,null],
-        ["lewis","Bluetooth Speaker","Electronics","Office cabinet","Weather-resistant small speaker with USB-C charging.",null,null,null],
-        ["fornadel","Cordless Leaf Blower","Outdoor & Garden","Garden shed","Battery-powered blower; battery is stored with it.",null,null,null],
-        ["lewis","Camping Cookset","Outdoor & Garden","Garage - camping bins","Nested pots, pan, and mugs for two.",null,null,null],
-        ["fornadel","Board Game Box","Sports & Recreation","Den - low shelf","Collection of Catan, Ticket to Ride, and Pandemic.",null,null,null],
-        ["lewis","Vacuum Sealer","Appliances","Kitchen drawer","Compact sealer with spare rolls in the box.",null,null,null],
-        ["fornadel","Framed Landscape Print","Home Decor","Guest room closet","18 x 24 inch framed mountain landscape.",null,null,null],
-        ["lewis","Shop Vacuum","Cleaning","Garage utility closet","Wet/dry vacuum with hose and crevice attachments.",null,null,null],
-        ["fornadel","Clear Storage Bins","Storage","Attic - west bay","Set of six stackable 27-gallon bins.",null,null,null],
-        ["lewis","Other Projector","Electronics","Office closet","Compact projector for movie nights and presentations.",null,null,null],
-      ] as const;
-
-      items.forEach((item) => {
-        seedItem.run({
-          owner_id: item[0],
-          name: item[1],
-          category: CATEGORIES.includes(item[2] as never) ? item[2] : "Other",
-          location: item[3],
-          description: item[4],
-          borrower_id: item[5] || null,
-          checked_out_at: item[6] || null,
-          due_at: item[7] || null,
-        });
+    DEMO_USERS.forEach((user) => insert.run(user.id, user.name, user.initials));
+    items.forEach((item) => {
+      seedItem.run({
+        owner_id: item[0],
+        name: item[1],
+        category: CATEGORIES.includes(item[2] as never) ? item[2] : "Other",
+        location: item[3],
+        description: item[4],
+        borrower_id: item[5] || null,
+        checked_out_at: item[6] || null,
+        due_at: item[7] || null,
       });
     });
-    transaction();
   }
 
-  // Add one realistic reminder notification only once for every borrowed item.
-  const checkedOut = db.prepare(`
-    SELECT i.id, i.owner_id, i.borrower_id, i.name, i.due_at
-    FROM items i WHERE i.borrower_id IS NOT NULL
-  `).all() as Array<{id:number; owner_id:string; borrower_id:string; name:string; due_at:string|null}>;
-  const notificationInsert = db.prepare(`
+  const checkedOut = database.prepare(`
+    SELECT i.id, i.borrower_id, i.name, i.due_at
+    FROM items i WHERE i.borrower_id IS NOT NULL AND i.due_at IS NOT NULL
+  `).all() as Array<{ id: number; borrower_id: string; name: string; due_at: string }>;
+  const insertReminder = database.prepare(`
     INSERT INTO notifications(user_id,type,message,item_id,read_at)
-    VALUES (?,?,?,?,NULL)
+    SELECT ?, 'due_reminder', ?, ?, NULL
+    WHERE NOT EXISTS (
+      SELECT 1 FROM notifications WHERE user_id=? AND item_id=? AND type='due_reminder'
+    )
   `);
   checkedOut.forEach((item) => {
-    if (item.due_at) {
-      const exists = db.prepare("SELECT id FROM notifications WHERE user_id=? AND item_id=? AND type='due_reminder'").get(item.borrower_id,item.id);
-      if (!exists) notificationInsert.run(item.borrower_id,"due_reminder",`Return reminder: ${item.name} is due.`,item.id);
-    }
+    insertReminder.run(
+      item.borrower_id,
+      `Return reminder: ${item.name} is due.`,
+      item.id,
+      item.borrower_id,
+      item.id,
+    );
   });
 }
 
-initDb();
+/**
+ * Runs schema creation, migrations, and seed setup under one SQLite write lock.
+ * The immediate transaction serializes startup across processes/Next workers.
+ */
+export function initializeDatabase(database: Database.Database) {
+  database.pragma(`busy_timeout = ${BUSY_TIMEOUT_MS}`);
+  database.pragma("foreign_keys = ON");
+
+  const initialize = database.transaction(() => {
+    database.exec(schema);
+    database.exec(`
+      CREATE TABLE IF NOT EXISTS schema_migrations (
+        version INTEGER PRIMARY KEY,
+        applied_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+      )
+    `);
+
+    for (const migration of migrations) {
+      const applied = database
+        .prepare("SELECT 1 FROM schema_migrations WHERE version = ?")
+        .get(migration.version);
+
+      if (!applied) {
+        migration.migrate(database);
+        database
+          .prepare("INSERT INTO schema_migrations(version) VALUES (?)")
+          .run(migration.version);
+      } else if (migration.version === 1) {
+        const columns = database.prepare("PRAGMA table_info(items)").all() as Array<{ name: string }>;
+        if (!columns.some((column) => column.name === "version")) {
+          throw new Error("Migration 1 is recorded, but items.version is missing");
+        }
+      }
+    }
+
+    seedDemoData(database);
+  });
+
+  initialize.immediate();
+}
+
+function getDatabase() {
+  if (!globalForDb.inventoryDb) {
+    const dataDir = process.env.DATA_DIR || path.join(process.cwd(), "data");
+    fs.mkdirSync(dataDir, { recursive: true });
+    const dbPath = process.env.DATABASE_PATH || path.join(dataDir, "inventory.db");
+    globalForDb.inventoryDb = new Database(dbPath, {
+      timeout: BUSY_TIMEOUT_MS,
+      verbose: process.env.SQL_VERBOSE === "1" ? console.log : undefined,
+    });
+  }
+
+  if (!globalForDb.inventoryDbInitialized) {
+    initializeDatabase(globalForDb.inventoryDb);
+    globalForDb.inventoryDbInitialized = true;
+  }
+
+  return globalForDb.inventoryDb;
+}
+
+// Keep route imports side-effect-free during Next.js build and prerender analysis.
+// The first actual database operation initializes and migrates the persistent DB.
+export const db = new Proxy({} as Database.Database, {
+  get(_target, property) {
+    const database = getDatabase();
+    const value = Reflect.get(database, property, database) as unknown;
+    return typeof value === "function" ? value.bind(database) : value;
+  },
+});
