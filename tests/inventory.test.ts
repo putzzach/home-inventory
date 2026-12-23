@@ -43,6 +43,14 @@ describe("SQLite inventory",()=>{
     expect(db.prepare("SELECT 1 FROM categories WHERE name='Seasonal'").get()).toBeUndefined();
   });
 
+  it("can scope checked-out items to the active borrower",()=>{
+    const lewisItems=db.prepare("SELECT name FROM items WHERE borrower_id = ? ORDER BY name").all("lewis") as Array<{name:string}>;
+    const fornadelItems=db.prepare("SELECT name FROM items WHERE borrower_id = ? ORDER BY name").all("fornadel") as Array<{name:string}>;
+    expect(lewisItems.map(item=>item.name)).toContain("Nine-Inch Serving Platter");
+    expect(lewisItems.every(item=>item.name!=="Six-Foot Folding Table")).toBe(true);
+    expect(fornadelItems.map(item=>item.name)).toContain("Six-Foot Folding Table");
+  });
+
   it("approves a request atomically and creates a borrower notification",()=>{
     const item=(db.prepare("SELECT id,owner_id,version FROM items WHERE owner_id='fornadel' AND borrower_id IS NULL LIMIT 1").get()) as {id:number;owner_id:string;version:number};
     const request=db.prepare("INSERT INTO checkout_requests(item_id,requester_id,status,expected_checkout_version) VALUES (?,?, 'pending', ?)").run(item.id,"lewis",item.version);

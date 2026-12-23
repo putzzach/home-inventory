@@ -29,7 +29,7 @@ export default function Home() {
   const [notifications,setNotifications] = useState<Notification[]>([]);
   const [requests,setRequests] = useState<Request[]>([]);
   const [categories,setCategories] = useState<Category[]>([]);
-  const [view,setView] = useState<"browse"|"mine"|"settings">("browse");
+  const [view,setView] = useState<"browse"|"mine"|"borrowed"|"settings">("browse");
   const [query,setQuery] = useState("");
   const [category,setCategory] = useState("");
   const [availability,setAvailability] = useState("");
@@ -46,6 +46,7 @@ export default function Home() {
     try {
       const params = new URLSearchParams({search:query,category,availability,location,sort});
       if (view === "mine" && user) params.set("mine","1");
+      if (view === "borrowed") params.set("borrowed","1");
       const [itemRes,noticeRes,requestRes,categoryRes] = await Promise.all([
         fetch(`/api/inventory?${params}`),
         fetch("/api/notifications"),
@@ -155,6 +156,7 @@ export default function Home() {
           <nav className="ml-8 hidden items-center gap-1 sm:flex" aria-label="Primary">
               <button onClick={()=>setView("browse")} className={cx("rounded-lg px-3 py-2 text-sm",view==="browse"?"bg-[#e8ebe4] font-semibold":"text-[#687268]")}>Browse</button>
               <button onClick={()=>setView("mine")} className={cx("rounded-lg px-3 py-2 text-sm",view==="mine"?"bg-[#e8ebe4] font-semibold":"text-[#687268]")}>My inventory</button>
+              <button onClick={()=>setView("borrowed")} className={cx("whitespace-nowrap rounded-lg px-3 py-2 text-sm",view==="borrowed"?"bg-[#e8ebe4] font-semibold":"text-[#687268]")}>Things I&apos;m checking out</button>
               <button onClick={()=>setView("settings")} className={cx("flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm",view==="settings"?"bg-[#e8ebe4] font-semibold":"text-[#687268]")}><Settings size={15}/>Settings</button>
           </nav>
           <div className="ml-auto flex items-center gap-1.5">
@@ -168,12 +170,12 @@ export default function Home() {
             </div>
           </div>
         </div>
-        <nav className="flex border-t border-[#ebece4] px-5 sm:hidden" aria-label="Mobile primary"><button onClick={()=>setView("browse")} className={cx("flex-1 py-3 text-sm",view==="browse"&&"border-b-2 border-[#355342] font-semibold")}>Browse</button><button onClick={()=>setView("mine")} className={cx("flex-1 py-3 text-sm",view==="mine"&&"border-b-2 border-[#355342] font-semibold")}>My inventory</button><button onClick={()=>setView("settings")} className={cx("flex flex-1 items-center justify-center gap-1 py-3 text-sm",view==="settings"&&"border-b-2 border-[#355342] font-semibold")}><Settings size={14}/>Settings</button></nav>
+        <nav className="flex overflow-x-auto border-t border-[#ebece4] px-3 sm:hidden" aria-label="Mobile primary"><button onClick={()=>setView("browse")} className={cx("shrink-0 px-3 py-3 text-sm",view==="browse"&&"border-b-2 border-[#355342] font-semibold")}>Browse</button><button onClick={()=>setView("mine")} className={cx("shrink-0 px-3 py-3 text-sm",view==="mine"&&"border-b-2 border-[#355342] font-semibold")}>My inventory</button><button onClick={()=>setView("borrowed")} className={cx("shrink-0 whitespace-nowrap px-3 py-3 text-sm",view==="borrowed"&&"border-b-2 border-[#355342] font-semibold")}>Things I&apos;m checking out</button><button onClick={()=>setView("settings")} className={cx("flex shrink-0 items-center gap-1 px-3 py-3 text-sm",view==="settings"&&"border-b-2 border-[#355342] font-semibold")}><Settings size={14}/>Settings</button></nav>
       </header>
 
       <main className="mx-auto max-w-[1180px] px-5 py-8 sm:px-8 sm:py-10">
         <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
-          <div><p className="text-sm text-[#7a8178]">{view==="mine"?`Signed in as ${user.name}`:view==="settings"?"Shared household preferences":"Shared household collection"}</p><h1 className="mt-1 text-3xl font-semibold tracking-[-.03em]">{view==="mine"?"My inventory":view==="settings"?"Settings":"Browse inventory"}</h1></div>
+          <div><p className="text-sm text-[#7a8178]">{view==="mine"?`Signed in as ${user.name}`:view==="settings"?"Shared household preferences":view==="borrowed"?`Checked out to ${user.name}`:"Shared household collection"}</p><h1 className="mt-1 text-3xl font-semibold tracking-[-.03em]">{view==="mine"?"My inventory":view==="settings"?"Settings":view==="borrowed"?"Things I’m checking out":"Browse inventory"}</h1></div>
           {view==="mine"&&<button onClick={()=>setEditing("new")} className="flex h-11 items-center gap-2 rounded-xl bg-[#355342] px-4 text-sm font-semibold text-white shadow-sm"><Plus size={17}/>Add item</button>}
         </div>
 
