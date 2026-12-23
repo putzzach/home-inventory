@@ -9,7 +9,7 @@ type Item = {
   id:number; owner_id:string; owner_name:string; name:string; category:string; location:string|null; description:string|null;
   image_path:string|null; borrower_id:string|null; borrower_name:string|null; checked_out_at:string|null; due_at:string|null; created_at:string;
 };
-type Notification = { id:number; type:string; message:string; read_at:string|null; created_at:string };
+type Notification = { id:number; type:string; message:string; item_id:number|null; request_id:number|null; read_at:string|null; created_at:string };
 type Request = { id:number; item_id:number; requester_id:string; requester_name:string; item_name:string; owner_id:string; status:string; due_at:string|null };
 
 const cx = (...classes:(string|false|undefined)[]) => classes.filter(Boolean).join(" ");
@@ -90,6 +90,31 @@ export default function Home() {
     await fetch("/api/notifications",{method:"POST",headers:{ "Content-Type":"application/json"},body:JSON.stringify(all?{all:true}:{id})});
     refresh();
   }
+  async function openNotification(notification:Notification) {
+    if (!notification.read_at) {
+      await fetch("/api/notifications",{method:"POST",headers:{ "Content-Type":"application/json"},body:JSON.stringify({id:notification.id})});
+    }
+    setPanel(null);
+    if (notification.type === "checkout_request") {
+      setPanel("requests");
+      await refresh();
+      return;
+    }
+    if (notification.item_id !== null) {
+      const response = await fetch("/api/inventory?sort=recent");
+      if (response.ok) {
+        const data = await response.json() as {items:Item[]};
+        const item = data.items.find((candidate) => candidate.id === notification.item_id);
+        if (item) {
+          setSelected(item);
+          refresh();
+          return;
+        }
+      }
+    }
+    setToast("This activity is no longer available.");
+    refresh();
+  }
 
   const unread = notifications.filter(n=>!n.read_at).length;
   const pendingOwned = requests.filter(r=>r.owner_id===user?.id);
@@ -97,17 +122,12 @@ export default function Home() {
   if(authLoading) return <main className="grid min-h-screen place-items-center"><div className="h-8 w-8 rounded-full border-2 border-[#aab2a4] border-t-[#355342] animate-spin"/></main>;
 
   if(!user) return (
-    <main className="min-h-screen px-6 py-10 sm:px-10 lg:grid lg:grid-cols-[1.05fr_.95fr]">
-      <section className="mx-auto flex max-w-xl flex-col justify-center lg:mr-14">
-        <div className="mb-16 flex items-center gap-3 text-lg font-semibold"><span className="grid h-9 w-9 place-items-center rounded-xl bg-[#355342] text-white"><Box size={19}/></span>Home Inventory</div>
-        <p className="mb-3 text-sm font-semibold uppercase tracking-[.16em] text-[#718073]">Household collection</p>
-        <h1 className="max-w-lg text-5xl font-semibold leading-[1.05] tracking-[-.04em] sm:text-6xl">Everything at home,<br/>right where it belongs.</h1>
-        <p className="mt-6 max-w-md text-lg leading-8 text-[#687268]">A calm place to find household goods, track borrowed items, and share what is available.</p>
-      </section>
-      <section className="mt-12 flex items-center lg:mt-0">
+    <main className="grid min-h-screen place-items-center px-6 py-10">
+      <section className="w-full max-w-md">
+        <div className="mb-8 flex items-center justify-center gap-3 text-lg font-semibold"><span className="grid h-9 w-9 place-items-center rounded-xl bg-[#355342] text-white"><Box size={19}/></span>Home Inventory</div>
         <div className="w-full rounded-[28px] border border-[#dfdfd4] bg-white p-6 shadow-[0_20px_60px_rgba(44,62,49,.08)] sm:p-9">
-          <p className="text-sm font-semibold text-[#718073]">Choose a profile</p>
-          <h2 className="mt-2 text-2xl font-semibold">Who&apos;s at home?</h2>
+          <h1 className="text-2xl font-semibold">Login Demo</h1>
+          <p className="mt-2 text-sm text-[#718073]">Choose a profile to continue.</p>
           <div className="mt-7 grid gap-3">
             {DEMO_USERS.map(profile=>(
               <button key={profile.id} onClick={()=>login(profile.id)} className="group flex items-center gap-4 rounded-2xl border border-[#e2e3da] p-4 text-left transition hover:border-[#99a69c] hover:bg-[#fafbf7]">
@@ -173,7 +193,7 @@ export default function Home() {
       {panel&&<SidePanel title={panel==="notifications"?"Activity":"Checkout requests"} onClose={()=>setPanel(null)}>
         {panel==="notifications" ? <>
           {notifications.length>0&&<button onClick={()=>markRead(undefined,true)} className="mb-3 text-sm font-semibold text-[#4e6857]">Mark all as read</button>}
-          {notifications.length===0?<p className="text-sm text-[#7a8178]">No activity yet.</p>:notifications.map(n=><button key={n.id} onClick={()=>markRead(n.id)} className={cx("mb-2 w-full rounded-xl border p-3 text-left",n.read_at?"border-[#ecece5]":"border-[#bfc8bb] bg-[#f4f7f1]")}><p className="text-sm">{n.message}</p><p className="mt-1 text-xs text-[#899087]">{new Date(n.created_at).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})}</p></button>)}
+          {notifications.length===0?<p className="text-sm text-[#7a8178]">No activity yet.</p>:notifications.map(n=><button key={n.id} onClick={()=>openNotification(n)} className={cx("mb-2 w-full rounded-xl border p-3 text-left transition hover:border-[#99a69c] hover:bg-[#fafbf7]",n.read_at?"border-[#ecece5]":"border-[#bfc8bb] bg-[#f4f7f1]")}><p className="text-sm">{n.message}</p><p className="mt-1 text-xs text-[#899087]">{new Date(n.created_at).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})}</p><span className="mt-2 block text-xs font-semibold text-[#4e6857]">{n.type==="checkout_request"?"Review request":"View item"} →</span></button>)}
         </>:<>
           {requests.filter(r=>r.owner_id===user.id||r.requester_id===user.id).length===0?<p className="text-sm text-[#7a8178]">No checkout requests.</p>:requests.filter(r=>r.owner_id===user.id||r.requester_id===user.id).map(r=><div key={r.id} className="mb-3 rounded-xl border border-[#e3e4da] p-3"><p className="text-sm"><strong>{r.requester_name}</strong> requested <strong>{r.item_name}</strong></p>{r.owner_id===user.id&&<div className="mt-3 flex gap-2"><button onClick={()=>review(r.id,"approve")} className="rounded-lg bg-[#355342] px-3 py-2 text-xs font-semibold text-white">Approve</button><button onClick={()=>review(r.id,"decline")} className="rounded-lg border border-[#d8dacd] px-3 py-2 text-xs font-semibold">Decline</button></div>}</div>)}
         </>}
@@ -205,7 +225,7 @@ function SidePanel({title,onClose,children}:{title:string;onClose:()=>void;child
 
 function ItemModal({item,user,onClose,onAction}:{item:Item;user:User;onClose:()=>void;onAction:(action:string,extra?:Record<string,string>)=>void}) {
   const [reminder,setReminder]=useState("");
-  const [borrower,setBorrower]=useState<"lewis"|"fornadel">(user.id);
+  const [borrower,setBorrower]=useState<DemoUserId>(user.id);
   const due=dueLabel(item);
   return <><button onClick={onClose} aria-label="Close item details" className="fixed inset-0 z-40 bg-[#26372d]/35"/><section role="dialog" aria-modal="true" className="fixed inset-x-4 top-1/2 z-50 max-h-[88vh] max-w-2xl -translate-y-1/2 overflow-y-auto rounded-[24px] bg-[#fbfaf6] shadow-2xl sm:left-1/2 sm:w-full sm:-translate-x-1/2">
     <div className="flex items-start justify-between p-5"><div><p className="text-xs font-semibold uppercase tracking-[.12em] text-[#899087]">{item.category}</p><h2 className="mt-1 text-2xl font-semibold">{item.name}</h2></div><button onClick={onClose} className="grid h-9 w-9 place-items-center rounded-full bg-[#efefe7]" aria-label="Close"><X size={18}/></button></div>
@@ -232,8 +252,8 @@ function BorrowerActions({item,user,reminder,setReminder,onAction}:{item:Item;us
   </div>
 }
 
-function OwnerActions({item,reminder,setReminder,borrower,setBorrower,onAction}:{item:Item;reminder:string;setReminder:(v:string)=>void;borrower:"lewis"|"fornadel";setBorrower:(v:"lewis"|"fornadel")=>void;onAction:(action:string,extra?:Record<string,string>)=>void}) {
-  return <div className="grid gap-3 sm:grid-cols-[180px_180px_1fr]"><label className="text-xs font-semibold text-[#697169]">Assign to<select value={borrower} onChange={e=>setBorrower(e.target.value as "lewis"|"fornadel")} className="mt-1 h-10 w-full rounded-lg border border-[#dedfd5] bg-white px-2 font-normal"><option value="lewis">Lewis</option><option value="fornadel">Fornadel</option></select></label><ReminderSelect value={reminder} onChange={setReminder}/><div className="flex items-end gap-2"><button onClick={()=>onAction("assign",{borrowerId:borrower,reminder})} className="h-10 rounded-lg bg-[#355342] px-3 text-sm font-semibold text-white">Assign</button>{item.borrower_id&&<button onClick={()=>onAction("return")} className="h-10 rounded-lg border border-[#d8dacd] px-3 text-sm font-semibold">Mark available</button>}</div></div>
+function OwnerActions({item,reminder,setReminder,borrower,setBorrower,onAction}:{item:Item;reminder:string;setReminder:(v:string)=>void;borrower:DemoUserId;setBorrower:(v:DemoUserId)=>void;onAction:(action:string,extra?:Record<string,string>)=>void}) {
+  return <div className="grid gap-3 sm:grid-cols-[180px_180px_1fr]"><label className="text-xs font-semibold text-[#697169]">Assign to<select value={borrower} onChange={e=>setBorrower(e.target.value as DemoUserId)} className="mt-1 h-10 w-full rounded-lg border border-[#dedfd5] bg-white px-2 font-normal">{DEMO_USERS.map(profile=><option key={profile.id} value={profile.id}>{profile.name}</option>)}</select></label><ReminderSelect value={reminder} onChange={setReminder}/><div className="flex items-end gap-2"><button onClick={()=>onAction("assign",{borrowerId:borrower,reminder})} className="h-10 rounded-lg bg-[#355342] px-3 text-sm font-semibold text-white">Assign</button>{item.borrower_id&&<button onClick={()=>onAction("return")} className="h-10 rounded-lg border border-[#d8dacd] px-3 text-sm font-semibold">Mark available</button>}</div></div>
 }
 
 function ItemEditor({item,onClose,onSaved}:{item:Item|null;onClose:()=>void;onSaved:()=>void}) {

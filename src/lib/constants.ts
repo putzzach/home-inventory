@@ -15,10 +15,13 @@ export const CATEGORIES = [
 
 export type Category = (typeof CATEGORIES)[number];
 
+export const DEMO_USER_IDS = ["lewis", "fornadel", "ludwig"] as const;
+
 export const DEMO_USERS = [
   { id: "lewis", name: "Lewis", initials: "L" },
   { id: "fornadel", name: "Fornadel", initials: "F" },
-] as const;
+  { id: "ludwig", name: "Ludwig", initials: "L" },
+] as const satisfies readonly { id: (typeof DEMO_USER_IDS)[number]; name: string; initials: string }[];
 
 export type DemoUserId = (typeof DEMO_USERS)[number]["id"];
 

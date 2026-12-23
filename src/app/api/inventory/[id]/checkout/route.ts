@@ -2,11 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { getActiveUser } from "@/lib/auth";
-import { DEMO_USERS } from "@/lib/constants";
+import { DEMO_USER_IDS, DEMO_USERS } from "@/lib/constants";
 import { ApiError, handleApiError, parseBody } from "@/lib/api";
 
 const reminderSchema = z.enum(["", "1d", "1w", "2w", "1m"]).default("");
-const checkoutSchema = z.object({ action: z.enum(["request","force","assign","return"]), borrowerId: z.enum(["lewis","fornadel"]).optional(), reminder: reminderSchema });
+const checkoutSchema = z.object({ action: z.enum(["request","force","assign","return"]), borrowerId: z.enum(DEMO_USER_IDS).optional(), reminder: reminderSchema });
 
 function reminderDate(reminder: string) {
   if (!reminder) return null;

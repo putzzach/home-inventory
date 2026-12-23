@@ -1,10 +1,10 @@
 # Home Inventory
 
-A calm, responsive shared inventory demo for Lewis and Fornadel. It tracks household items, locations, ownership, checkouts, loan requests, return reminders, and private in-app notifications.
+A calm, responsive shared inventory demo for Lewis, Fornadel, and Ludwig. It tracks household items, locations, ownership, checkouts, loan requests, return reminders, and private in-app notifications.
 
 ## Demo authentication warning
 
-**The demo profile switcher is not production authentication.** It is an intentionally replaceable session boundary for demonstrating Lewis and Fornadel. Do not expose this application as a real private inventory on the public internet or at `inventory.fornadel.net` until Authentik or another equivalent identity provider is configured and every route uses its verified identity.
+**The demo profile switcher is not production authentication.** It is an intentionally replaceable session boundary for demonstrating Lewis, Fornadel, and Ludwig. Do not expose this application as a real private inventory on the public internet or at `inventory.fornadel.net` until Authentik or another equivalent identity provider is configured and every route uses its verified identity.
 
 The active demo user is stored in an HTTP-only cookie by `/api/auth/login`. Authorization derives the current identity from that server-side session; item owners, borrowers, and notification recipients are never taken from client request bodies. Replace `src/lib/auth.ts` and the login/logout routes with Authentik/OIDC session verification when production authentication is available.
 
@@ -17,7 +17,7 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:3000`, then choose Lewis or Fornadel. SQLite and uploaded images are stored under `./data` by default.
+Open `http://localhost:3000`, then choose Lewis, Fornadel, or Ludwig. SQLite and uploaded images are stored under `./data` by default.
 
 ```bash
 npm run typecheck
@@ -56,7 +56,7 @@ To start fresh, remove the named volume with `docker compose down -v` only when 
 
 ## Persistence and seeding
 
-The SQLite schema is initialized safely at startup. The Lewis and Fornadel demo users and realistic item records are seeded only when the users table is empty. Restarting or rebuilding does not reseed existing inventory data.
+The SQLite schema is initialized safely at startup. Missing demo profile rows are added idempotently; realistic sample inventory is seeded only when the users table was empty. Restarting or rebuilding does not reseed or replace existing inventory data.
 
 Image uploads are limited to JPEG, PNG, WebP, and GIF files up to 5 MB. Files are validated on upload and stored in the persistent data directory. External image URLs are not accepted.
 
