@@ -12,7 +12,7 @@ export async function POST(request: NextRequest) {
   response.cookies.set(DEMO_SESSION_COOKIE, user.id, {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure: false,
     path: "/",
     maxAge: 60 * 60 * 24 * 30,
   });
