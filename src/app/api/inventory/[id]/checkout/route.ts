@@ -4,9 +4,15 @@ import { db } from "@/lib/db";
 import { getActiveUser } from "@/lib/auth";
 import { DEMO_USER_IDS, DEMO_USERS } from "@/lib/constants";
 import { ApiError, handleApiError, parseBody } from "@/lib/api";
+import { returnItemWithComment } from "@/lib/item-comments";
 
 const reminderSchema = z.enum(["", "1d", "1w", "2w", "1m"]).default("");
-const checkoutSchema = z.object({ action: z.enum(["request","force","assign","return"]), borrowerId: z.enum(DEMO_USER_IDS).optional(), reminder: reminderSchema });
+const checkoutSchema = z.object({
+  action: z.enum(["request","force","assign","return"]),
+  borrowerId: z.enum(DEMO_USER_IDS).optional(),
+  reminder: reminderSchema,
+  comment: z.string().trim().max(1000, "Return comments are limited to 1,000 characters").optional().default(""),
+});
 
 function reminderDate(reminder: string) {
   if (!reminder) return null;
@@ -66,14 +72,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     }
 
     if (input.action === "return") {
-      if (item.owner_id !== user.id && item.borrower_id !== user.id) throw new ApiError(403, "Only the borrower or owner can return this item", "FORBIDDEN");
-      if (!item.borrower_id) throw new ApiError(409, "This item is already available", "NOT_CHECKED_OUT");
-      const tx = db.transaction(() => {
-        db.prepare("UPDATE items SET borrower_id=NULL,checked_out_at=NULL,due_at=NULL,updated_at=?,version=version+1 WHERE id=?").run(now,itemId);
-        notify.run(item.owner_id,"item_returned",`${user.name} returned “${item.name}”.`,itemId,null);
-      });
-      tx();
-      return NextResponse.json({ ok: true });
+      const comment = returnItemWithComment(itemId, user, input.comment);
+      return NextResponse.json({ ok: true, comment });
     }
     throw new ApiError(400, "Invalid checkout action");
   } catch (error) { return handleApiError(error); }

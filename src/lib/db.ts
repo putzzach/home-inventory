@@ -101,6 +101,29 @@ const migrations: Migration[] = [
       }
     },
   },
+  {
+    version: 3,
+    migrate(database) {
+      database.exec(`
+        CREATE TABLE IF NOT EXISTS item_comments (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+          author_id TEXT NOT NULL REFERENCES users(id),
+          body TEXT NOT NULL CHECK(length(body) BETWEEN 1 AND 1000),
+          kind TEXT NOT NULL CHECK(kind IN ('comment', 'return')),
+          created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+        );
+        CREATE INDEX IF NOT EXISTS idx_item_comments_item
+          ON item_comments(item_id, created_at, id);
+      `);
+
+      const table = database.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='item_comments'").get();
+      const index = database.prepare("SELECT 1 FROM sqlite_master WHERE type='index' AND name='idx_item_comments_item'").get();
+      if (!table || !index) {
+        throw new Error("Migration 3 did not create the item comments table and index");
+      }
+    },
+  },
 ];
 
 function seedDemoData(database: Database.Database) {
