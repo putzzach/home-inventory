@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Bell, Box, Check, ChevronDown, Clock3, ImagePlus, LogOut, MapPin, Plus, Search, Settings, Trash2, UserRound, Users, X } from "lucide-react";
+import { Bell, Box, Check, ChevronDown, Clock3, ImagePlus, LogOut, MapPin, MessageCircle, Plus, Search, Send, Settings, Trash2, UserRound, Users, X } from "lucide-react";
 import { DEMO_USERS, REMINDER_OPTIONS, type DemoUserId } from "@/lib/constants";
 
 type User = (typeof DEMO_USERS)[number];
@@ -12,6 +12,7 @@ type Item = {
 type Notification = { id:number; type:string; message:string; item_id:number|null; request_id:number|null; read_at:string|null; created_at:string };
 type Request = { id:number; item_id:number; requester_id:string; requester_name:string; item_name:string; owner_id:string; status:string; due_at:string|null };
 type Category = { name:string; item_count:number };
+type ItemComment = { id:number; item_id:number; author_id:string; author_name:string; body:string; kind:"comment"|"return"; created_at:string };
 
 const cx = (...classes:(string|false|undefined)[]) => classes.filter(Boolean).join(" ");
 
@@ -235,12 +236,71 @@ function SidePanel({title,onClose,children}:{title:string;onClose:()=>void;child
 function ItemModal({item,user,onClose,onAction}:{item:Item;user:User;onClose:()=>void;onAction:(action:string,extra?:Record<string,string>)=>void}) {
   const [reminder,setReminder]=useState("");
   const [borrower,setBorrower]=useState<DemoUserId>(user.id);
+  const [comments,setComments]=useState<ItemComment[]>([]);
+  const [commentText,setCommentText]=useState("");
+  const [commentError,setCommentError]=useState("");
+  const [postingComment,setPostingComment]=useState(false);
   const due=dueLabel(item);
+
+  useEffect(()=>{
+    let active=true;
+    fetch(`/api/inventory/${item.id}/comments`)
+      .then(async response=>{
+        const data=await response.json();
+        if(!response.ok) throw new Error(data.error||"Could not load comments");
+        if(active) setComments(data.comments as ItemComment[]);
+      })
+      .catch(error=>{if(active)setCommentError(error instanceof Error?error.message:"Could not load comments");});
+    return ()=>{active=false;};
+  },[item.id]);
+
+  async function postComment() {
+    setPostingComment(true);
+    setCommentError("");
+    try {
+      const response=await fetch(`/api/inventory/${item.id}/comments`,{
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({body:commentText}),
+      });
+      const data=await response.json();
+      if(!response.ok) throw new Error(data.error||"Could not post comment");
+      setComments(current=>[...current,data.comment as ItemComment]);
+      setCommentText("");
+    } catch(error) {
+      setCommentError(error instanceof Error?error.message:"Could not post comment");
+    } finally {
+      setPostingComment(false);
+    }
+  }
+
+  function performItemAction(actionName:string,extra:Record<string,string>={}) {
+    if(actionName==="return"&&commentText.trim()) {
+      onAction(actionName,{...extra,comment:commentText.trim()});
+      return;
+    }
+    onAction(actionName,extra);
+  }
+
   return <><button onClick={onClose} aria-label="Close item details" className="fixed inset-0 z-40 bg-[#26372d]/35"/><section role="dialog" aria-modal="true" className="fixed inset-x-4 top-1/2 z-50 max-h-[88vh] max-w-2xl -translate-y-1/2 overflow-y-auto rounded-[24px] bg-[#fbfaf6] shadow-2xl sm:left-1/2 sm:w-full sm:-translate-x-1/2">
     <div className="flex items-start justify-between p-5"><div><p className="text-xs font-semibold uppercase tracking-[.12em] text-[#899087]">{item.category}</p><h2 className="mt-1 text-2xl font-semibold">{item.name}</h2></div><button onClick={onClose} className="grid h-9 w-9 place-items-center rounded-full bg-[#efefe7]" aria-label="Close"><X size={18}/></button></div>
     <div className="grid sm:grid-cols-[220px_1fr]"><div className="mx-5 mb-5 h-52 overflow-hidden rounded-2xl bg-[#edece4] sm:mx-0 sm:ml-5">{item.image_path?<img src={item.image_path} alt="" className="h-full w-full object-cover"/>:<div className="grid h-full place-items-center text-[#bdc2b5]"><Box size={46} strokeWidth={1.2}/></div>}</div><div className="px-5 pb-5 text-sm"><div className="grid gap-3"><p><strong>Owner</strong><br/><span className="text-[#697169]">{item.owner_name}</span></p>{item.location&&<p><strong>Location</strong><br/><span className="text-[#697169]">{item.location}</span></p>}<p><strong>Status</strong><br/><span className="text-[#697169]">{item.borrower_id?`Checked out to ${item.borrower_name}${due?` · ${due.text}`:""}`:"Available"}</span></p>{item.description&&<p><strong>Description</strong><br/><span className="text-[#697169]">{item.description}</span></p>}</div></div></div>
     <div className="border-t border-[#e6e7dd] p-5">
-      {item.owner_id===user.id?<OwnerActions item={item} reminder={reminder} setReminder={setReminder} borrower={borrower} setBorrower={setBorrower} onAction={onAction}/>:<BorrowerActions item={item} user={user} reminder={reminder} setReminder={setReminder} onAction={onAction}/>}
+      {item.owner_id===user.id?<OwnerActions item={item} reminder={reminder} setReminder={setReminder} borrower={borrower} setBorrower={setBorrower} onAction={performItemAction}/>:<BorrowerActions item={item} user={user} reminder={reminder} setReminder={setReminder} onAction={performItemAction}/>}
+    </div>
+    <div className="border-t border-[#e6e7dd] p-5">
+      <h3 className="flex items-center gap-2 font-semibold"><MessageCircle size={17}/>Questions &amp; comments</h3>
+      <p className="mt-1 text-xs leading-5 text-[#81887e]">Comments are shared with everyone. Leave a note here, or attach it to the item when you return it.</p>
+      <label className="mt-3 block"><span className="sr-only">Write a comment or return note</span><textarea value={commentText} onChange={event=>setCommentText(event.target.value)} maxLength={1000} rows={3} placeholder="Ask a question or leave a note…" className="w-full resize-y rounded-xl border border-[#dedfd5] bg-white px-3 py-2 text-sm outline-none focus:border-[#adb8ac]"/></label>
+      <div className="mt-2 flex items-center justify-between gap-3"><span className="text-xs text-[#81887e]">{commentText.length}/1000</span><button onClick={postComment} disabled={postingComment||!commentText.trim()} className="flex h-9 items-center gap-2 rounded-lg bg-[#355342] px-3 text-sm font-semibold text-white disabled:opacity-50"><Send size={14}/>Post comment</button></div>
+      {commentError&&<p role="alert" className="mt-3 rounded-lg bg-[#f6e7df] px-3 py-2 text-sm text-[#8a4d3b]">{commentError}</p>}
+      <div className="mt-4 space-y-3">
+        {comments.map(comment=><article key={comment.id} className="rounded-xl bg-white px-3 py-3">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1"><strong className="text-sm">{comment.author_name}</strong>{comment.kind==="return"&&<span className="rounded-full bg-[#edf0e9] px-2 py-0.5 text-[10px] font-semibold text-[#4e6857]">Return note</span>}<time className="ml-auto text-xs text-[#899087]">{new Date(comment.created_at).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})}</time></div>
+          <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-[#505a51]">{comment.body}</p>
+        </article>)}
+        {comments.length===0&&!commentError&&<p className="py-2 text-sm text-[#81887e]">No comments yet.</p>}
+      </div>
     </div>
   </section></>
 }

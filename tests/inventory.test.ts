@@ -6,6 +6,7 @@ import Database from "better-sqlite3";
 import { initializeDatabase } from "../src/lib/db";
 import { addCategory, removeCategory } from "../src/lib/categories";
 import { ApiError } from "../src/lib/api";
+import { addItemComment, listItemComments, returnItemWithComment } from "../src/lib/item-comments";
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(),"home-inventory-test-"));
 process.env.DATA_DIR = tempDir;
@@ -51,6 +52,18 @@ describe("SQLite inventory",()=>{
     expect(fornadelItems.map(item=>item.name)).toContain("Six-Foot Folding Table");
   });
 
+  it("adds shared discussion comments and records return notes atomically",()=>{
+    const item = db.prepare("SELECT id FROM items WHERE name='Nine-Inch Serving Platter'").get() as {id:number};
+    const question = addItemComment(item.id, {id:"fornadel",name:"Fornadel"}, "Can I borrow this again next week?");
+    expect(question).toMatchObject({author_name:"Fornadel",body:"Can I borrow this again next week?",kind:"comment"});
+
+    const returnNote = returnItemWithComment(item.id, {id:"lewis",name:"Lewis"}, "Returned clean and wrapped.");
+    expect(returnNote).toMatchObject({author_name:"Lewis",body:"Returned clean and wrapped.",kind:"return"});
+    expect((db.prepare("SELECT borrower_id FROM items WHERE id=?").get(item.id) as {borrower_id:string|null}).borrower_id).toBeNull();
+    expect(listItemComments(item.id)).toHaveLength(2);
+    expect((db.prepare("SELECT COUNT(*) AS count FROM notifications WHERE item_id=? AND type='item_returned'").get(item.id) as {count:number}).count).toBe(1);
+  });
+
   it("approves a request atomically and creates a borrower notification",()=>{
     const item=(db.prepare("SELECT id,owner_id,version FROM items WHERE owner_id='fornadel' AND borrower_id IS NULL LIMIT 1").get()) as {id:number;owner_id:string;version:number};
     const request=db.prepare("INSERT INTO checkout_requests(item_id,requester_id,status,expected_checkout_version) VALUES (?,?, 'pending', ?)").run(item.id,"lewis",item.version);
@@ -93,7 +106,7 @@ describe("SQLite inventory",()=>{
 
     const existing=first.prepare("SELECT name,version FROM items WHERE id=1").get() as {name:string;version:number};
     expect(existing).toEqual({name:"Saved item",version:1});
-    expect((first.prepare("SELECT COUNT(*) AS count FROM schema_migrations").get() as {count:number}).count).toBe(2);
+    expect((first.prepare("SELECT COUNT(*) AS count FROM schema_migrations").get() as {count:number}).count).toBe(3);
     expect((first.prepare("SELECT name FROM users WHERE id='ludwig'").get() as {name:string}).name).toBe("Ludwig");
     expect((first.prepare("SELECT COUNT(*) AS count FROM items").get() as {count:number}).count).toBe(1);
     first.prepare("INSERT INTO categories(name) VALUES ('One-off category')").run();
